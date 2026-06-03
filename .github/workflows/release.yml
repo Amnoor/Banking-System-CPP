@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+  deployments: write
+  id-token: write
+
+env:
+    IMAGE_NAME: banking-system
+    IMAGE: ghcr.io/${{ github.repository_owner }}/banking-system
+
+jobs:
+    release:
+        runs-on: ubuntu-latest
+        steps:
+            - name: Create GitHub Deployment
+              id: deployment
+              uses: chrnorm/deployment-action@v2
+              with:
+                token: ${{ secrets.GITHUB_TOKEN }}
+                environment: production
+                description: "Deploying ${{ github.ref_name }}"
+
+            - name: Mark deployment as in_progress
+              uses: chrnorm/deployment-status@v2
+              with:
+                token: ${{ secrets.GITHUB_TOKEN }}
+                deployment-id: ${{ steps.deployment.outputs.deployment_id }}
+                state: in_progress
+
+            - name: Checkout code
+              uses: actions/checkout@v3
+
+            - name: Set up QEMU
+              uses: docker/setup-qemu-action@v2
+
+            - name: Set up Docker Buildx
+              uses: docker/setup-buildx-action@v2
+
+            - name: Extract metadata (tags, labels)
+              id: meta
+              uses: docker/metadata-action@v5
+              with:
+                images: |
+                    ${{ env.IMAGE }}
+                tags: |
+                    type=ref,event=tag
+                    type=raw,value=latest
+
+            - name: Login to GitHub Container Registry
+              uses: docker/login-action@v2
+              with:
+                registry: ghcr.io
+                username: ${{ github.repository_owner }}
+                password: ${{ secrets.GITHUB_TOKEN }}
+
+            - name: Build and push (multi-registry, multi-platform)
+              uses: docker/build-push-action@v7
+              with:
+                context: .
+                push: true
+                platforms: linux/amd64,linux/arm64
+                tags: ${{ steps.meta.outputs.tags }}
+                labels: ${{ steps.meta.outputs.labels }}
+                attests: |
+                    type=provenance,mode=max
+                    type=sbom,mode=max
+                cache-to: type=gha,mode=max
+                cache-from: type=gha
+
+            - name: Mark deployment as success
+              if: success()
+              uses: chrnorm/deployment-status@v2
+              with:
+                token: ${{ secrets.GITHUB_TOKEN }}
+                deployment-id: ${{ steps.deployment.outputs.deployment_id }}
+                state: success
+
+            - name: Mark deployment as failure
+              if: failure()
+              uses: chrnorm/deployment-status@v2
+              with:
+                token: ${{ secrets.GITHUB_TOKEN }}
+                deployment-id: ${{ steps.deployment.outputs.deployment_id }}
+                state: failure
