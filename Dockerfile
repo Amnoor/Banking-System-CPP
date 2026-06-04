@@ -4,7 +4,11 @@ WORKDIR /app
 
 COPY ./src ./src
 
-RUN mkdir ./dist && g++ ./src/index.cpp ./src/modules/ExitProgram/index.cpp ./src/modules/BankingSystem/index.cpp -O3 -flto -s -static -static-libgcc -static-libstdc++ -o ./dist/index
+RUN mkdir ./dist && \
+    g++ ./src/index.cpp ./src/modules/ExitProgram/index.cpp ./src/modules/BankingSystem/index.cpp \
+    -O3 -flto -s -static -static-libgcc -static-libstdc++ \
+    -Xlinker --package-metadata='{"type":"generic", "name":"banking-system", "version":"1.0.1"}' \
+    -o ./dist/index
 
 FROM scratch
 
